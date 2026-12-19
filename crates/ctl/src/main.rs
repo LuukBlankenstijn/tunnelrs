@@ -30,7 +30,14 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     #[command(about = "Print this key's public ID for the server's [[admin_keys]]")]
-    Id,
+    Id {
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "Print the ID of this key file instead, generating the key if it is missing"
+        )]
+        key: Option<PathBuf>,
+    },
     #[command(flatten)]
     Remote(RemoteCommand),
 }
@@ -126,8 +133,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         None => config_dir()?.join("tunnelrs").join("ctl.toml"),
     };
     let command = match cli.command {
-        Command::Id => {
-            let key = load_key(key_config(&config_path)?.key_path)?;
+        Command::Id { key } => {
+            let key = match key {
+                Some(path) => load_or_create_secret_key(&path)?,
+                None => load_key(key_config(&config_path)?.key_path)?,
+            };
             println!("{}", key.public());
             return Ok(());
         }

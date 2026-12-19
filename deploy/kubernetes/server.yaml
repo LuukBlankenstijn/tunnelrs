@@ -25,6 +25,12 @@ data:
     [[admin_keys]]
     id = "CTL_ID"
     role = "admin"
+  ctl.toml: |
+    key_path = "/etc/tunnelrs/key/ctl"
+
+    [server]
+    id = "SERVER_ID"
+    addrs = ["127.0.0.1:7842"]
 ---
 apiVersion: apps/v1
 kind: StatefulSet
