@@ -60,13 +60,18 @@ The server reads `admin_keys` only at startup, so restart it after adding a key.
 | Command | Does |
 | --- | --- |
 | `id [--key FILE]` | Print this key's ID. With `--key`, print the ID of that key file instead, generating it if missing; works for server, connector and operator keys too |
-| `list` | Connectors with enrollment, live sessions, granted patterns, granted TLS modes and requested hostnames |
+| `list` | Per connector: short ID, enrollment, live sessions, a TLS limit if set, and each hostname as `granted, requested`, `requested, not granted` or `granted` (a granted pattern that isn't itself a requested hostname, such as a wildcard) |
 | `approve <id> [--hosts PATTERN]… [--tls MODE]…` | Approve a connector, see below |
 | `deny <id>` | Deny a connector and close its sessions |
 | `revoke <id>` | Remove an approved connector's grant and close its sessions |
 | `routes` | Routes with TLS mode, live/offline state, pool size and members, plus every rejected claim with its reason |
 | `forget <hostname>` | Drop a stored offline route so another connector can take the hostname |
 | `watch` | Stream route changes until ctrl-c |
+
+Output shows connector IDs by their first 12 characters. `<id>` takes the full ID or a prefix of at
+least 4 characters that matches exactly one connector, such as the short ID from `list`.
+
+Only warnings and errors are logged; `RUST_LOG=info tunnelrs-ctl …` shows connection details.
 
 ### approve
 

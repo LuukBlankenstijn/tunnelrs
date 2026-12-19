@@ -15,8 +15,11 @@ use tracing_subscriber::EnvFilter;
 use tunnelrs_proto::{
     ADMIN_ALPN, Admin, AdminClient, AdminSession, ConnectorId, ConnectorInfo, DbId, Enrollment,
     Hostname, Liveness, RouteInfo, RouteStatus, RouteSubscription, RouteView, ServerAddr, TlsMode,
-    Watch, bind_endpoint, consume_session, load_or_create_secret_key,
+    Watch, bind_endpoint, consume_session, host_matches, load_or_create_secret_key,
 };
+
+const SHORT_ID_LEN: usize = 12;
+const MIN_PREFIX_LEN: usize = 4;
 
 #[derive(Parser)]
 #[command(name = "tunnelrs-ctl", about = "Administer a tunnelrs server")]
@@ -56,8 +59,8 @@ enum AdminCommand {
     List,
     #[command(about = "Approve a connector; without --hosts it gets what it requested")]
     Approve {
-        #[arg(value_parser = parse_connector_id)]
-        id: ConnectorId,
+        #[arg(value_name = "ID", help = "Connector ID or a unique prefix of it")]
+        id: String,
         #[arg(long = "hosts", value_name = "PATTERN")]
         hosts: Vec<String>,
         #[arg(long = "tls", value_enum)]
@@ -65,13 +68,13 @@ enum AdminCommand {
     },
     #[command(about = "Deny a connector and close its sessions")]
     Deny {
-        #[arg(value_parser = parse_connector_id)]
-        id: ConnectorId,
+        #[arg(value_name = "ID", help = "Connector ID or a unique prefix of it")]
+        id: String,
     },
     #[command(about = "Revoke a connector's grant and close its sessions")]
     Revoke {
-        #[arg(value_parser = parse_connector_id)]
-        id: ConnectorId,
+        #[arg(value_name = "ID", help = "Connector ID or a unique prefix of it")]
+        id: String,
     },
     #[command(about = "Drop a stored offline route so its hostname is free again")]
     Forget { hostname: Hostname },
@@ -94,11 +97,6 @@ impl From<TlsArg> for TlsMode {
     }
 }
 
-fn parse_connector_id(text: &str) -> Result<ConnectorId, String> {
-    text.parse()
-        .map_err(|err| format!("invalid connector id: {err}"))
-}
-
 #[derive(Deserialize)]
 struct KeyConfig {
     key_path: Option<String>,
@@ -114,7 +112,7 @@ struct Config {
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -224,16 +222,19 @@ async fn admin_command(admin: &AdminClient, command: AdminCommand) -> anyhow::Re
     match command {
         AdminCommand::List => print_connectors(&admin.list().await?),
         AdminCommand::Approve { id, hosts, tls } => {
+            let id = resolve_connector(admin, &id).await?;
             let hosts = (!hosts.is_empty()).then_some(hosts);
             let tls_modes = (!tls.is_empty()).then(|| tls.into_iter().map(TlsMode::from).collect());
             admin.approve(id, hosts, tls_modes).await?;
             println!("approved {id}");
         }
         AdminCommand::Deny { id } => {
+            let id = resolve_connector(admin, &id).await?;
             admin.deny(id).await?;
             println!("denied {id}");
         }
         AdminCommand::Revoke { id } => {
+            let id = resolve_connector(admin, &id).await?;
             admin.revoke(id).await?;
             println!("revoked {id}");
         }
@@ -246,37 +247,95 @@ async fn admin_command(admin: &AdminClient, command: AdminCommand) -> anyhow::Re
     Ok(())
 }
 
+async fn resolve_connector(admin: &AdminClient, text: &str) -> anyhow::Result<ConnectorId> {
+    if let Ok(id) = text.parse() {
+        return Ok(id);
+    }
+    if text.len() < MIN_PREFIX_LEN {
+        bail!("connector ID prefix {text:?} is shorter than {MIN_PREFIX_LEN} characters");
+    }
+    let prefix = text.to_ascii_lowercase();
+    let matches: Vec<ConnectorId> = admin
+        .list()
+        .await?
+        .into_iter()
+        .map(|info| info.id)
+        .filter(|id| id.to_string().starts_with(&prefix))
+        .collect();
+    match matches.as_slice() {
+        [id] => Ok(*id),
+        [] => bail!("no connector ID starts with {prefix:?}"),
+        _ => bail!(
+            "{prefix:?} matches {} connectors; use a longer prefix",
+            matches.len()
+        ),
+    }
+}
+
+fn short_id(id: &ConnectorId) -> String {
+    let mut text = id.to_string();
+    text.truncate(SHORT_ID_LEN);
+    text
+}
+
 fn print_connectors(connectors: &[ConnectorInfo]) {
     if connectors.is_empty() {
         println!("no connectors");
         return;
     }
-    let rows = connectors
+    for (index, info) in connectors.iter().enumerate() {
+        if index > 0 {
+            println!();
+        }
+        let sessions = match info.sessions {
+            1 => "1 session".to_owned(),
+            count => format!("{count} sessions"),
+        };
+        println!(
+            "{}  {:<8}  {sessions}",
+            short_id(&info.id),
+            enrollment_name(info.enrollment)
+        );
+        if let Some(modes) = &info.tls_modes {
+            println!("  tls only: {}", tls_list(modes));
+        }
+        let rows = hostname_rows(info);
+        let width = rows.iter().map(|(host, _)| host.len()).max().unwrap_or(0);
+        for (host, state) in rows {
+            println!("  {host:<width$}  {state}");
+        }
+    }
+}
+
+fn hostname_rows(info: &ConnectorInfo) -> Vec<(&str, &'static str)> {
+    let mut requested: Vec<&str> = info.requested.iter().map(String::as_str).collect();
+    requested.sort_unstable();
+    let mut granted_only: Vec<&str> = info
+        .patterns
         .iter()
-        .map(|info| {
-            vec![
-                info.id.to_string(),
-                enrollment_name(info.enrollment).to_owned(),
-                info.sessions.to_string(),
-                join_or_dash(&info.patterns),
-                info.tls_modes
-                    .as_ref()
-                    .map_or_else(|| "any".to_owned(), |modes| tls_list(modes)),
-                join_or_dash(&info.requested),
-            ]
+        .map(String::as_str)
+        .filter(|pattern| {
+            !requested
+                .iter()
+                .any(|host| host.eq_ignore_ascii_case(pattern))
         })
         .collect();
-    print_table(
-        &[
-            "ID",
-            "ENROLLMENT",
-            "SESSIONS",
-            "PATTERNS",
-            "TLS",
-            "REQUESTED",
-        ],
-        rows,
-    );
+    granted_only.sort_unstable();
+    let requested_rows = requested.into_iter().map(|host| {
+        let granted = info
+            .patterns
+            .iter()
+            .any(|pattern| host_matches(pattern, host));
+        let state = if granted {
+            "granted, requested"
+        } else {
+            "requested, not granted"
+        };
+        (host, state)
+    });
+    requested_rows
+        .chain(granted_only.into_iter().map(|pattern| (pattern, "granted")))
+        .collect()
 }
 
 fn print_routes(routes: &[RouteInfo]) {
@@ -305,7 +364,7 @@ fn print_routes(routes: &[RouteInfo]) {
                     let (status, reason) = status_parts(&claim.status);
                     vec![
                         route.hostname.clone(),
-                        claim.connector.to_string(),
+                        short_id(&claim.connector),
                         status.to_owned(),
                         reason,
                     ]
@@ -472,14 +531,6 @@ fn tls_list(modes: &[TlsMode]) -> String {
         .join(",")
 }
 
-fn join_or_dash(items: &[String]) -> String {
-    if items.is_empty() {
-        "-".to_owned()
-    } else {
-        items.join(",")
-    }
-}
-
 fn status_parts(status: &RouteStatus) -> (&'static str, String) {
     match status {
         RouteStatus::Accepted => ("accepted", "-".to_owned()),
@@ -523,7 +574,7 @@ fn members_text(view: &RouteView) -> String {
     }
     view.members
         .iter()
-        .map(|member| format!("{}({})", member.connector, member.sessions))
+        .map(|member| format!("{}({})", short_id(&member.connector), member.sessions))
         .collect::<Vec<_>>()
         .join(",")
 }

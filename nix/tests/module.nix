@@ -79,10 +79,10 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(9443)
     machine.wait_for_open_port(8080)
 
-    machine.wait_until_succeeds("${ctl} list | grep ${connectorId} | grep pending")
+    machine.wait_until_succeeds("${ctl} list | grep '^${builtins.substring 0 12 connectorId} *pending'")
     machine.succeed("test \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.example.com' http://127.0.0.1:8080/)\" = 404")
 
-    machine.succeed("${ctl} approve ${connectorId}")
+    machine.succeed("${ctl} approve ${builtins.substring 0 12 connectorId}")
     machine.wait_until_succeeds("curl -sf -H 'Host: app.example.com' http://127.0.0.1:8080/index.html | grep hello-from-backend")
     machine.succeed(
         "curl -sk --resolve secure.example.com:8443:127.0.0.1 https://secure.example.com:8443/ | grep -i 's_server'"
