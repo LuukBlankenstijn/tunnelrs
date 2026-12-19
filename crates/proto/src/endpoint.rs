@@ -3,7 +3,7 @@ use std::{net::SocketAddr, path::Path};
 use anyhow::{Context, bail};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey,
-    endpoint::{Connection, QuicTransportConfig, presets},
+    endpoint::{ApplicationClose, Connection, ConnectionError, QuicTransportConfig, presets},
 };
 use remoc::{ConnectExt, RemoteSend};
 use serde::Deserialize;
@@ -120,7 +120,15 @@ pub async fn consume_session<T: RemoteSend>(conn: &Connection) -> anyhow::Result
     remoc::Connect::io(remoc::Cfg::default(), recv, send)
         .consume()
         .await
-        .map_err(|err| anyhow::anyhow!("consuming session: {err}"))
+        .map_err(|err| match conn.close_reason() {
+            Some(ConnectionError::ApplicationClosed(ApplicationClose { reason, .. })) => {
+                anyhow::anyhow!(
+                    "server closed the connection: {}",
+                    String::from_utf8_lossy(&reason)
+                )
+            }
+            _ => anyhow::anyhow!("consuming session: {err}"),
+        })
 }
 
 #[cfg(test)]

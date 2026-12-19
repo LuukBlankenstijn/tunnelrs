@@ -52,6 +52,9 @@ programs.tunnelrs-ctl = {
 
 Then run `tunnelrs-ctl id` and add the ID to the server's `admin_keys`.
 
+`error: server closed the connection: unknown admin key` means the server does not know this ID.
+The server reads `admin_keys` only at startup, so restart it after adding a key.
+
 ## Commands
 
 | Command | Does |
