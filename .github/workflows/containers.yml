@@ -2,7 +2,7 @@ name: Containers
 
 on:
   workflow_run:
-    workflows: ["Build and push to Cachix"]
+    workflows: ["Build and push to the binary cache"]
     types: [completed]
     branches: [main]
   release:
@@ -36,10 +36,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v17
+      - uses: Mic92/niks3-action@v1
         with:
-          name: luukblankenstijn
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          server-url: https://cache.luukblankenstijn.nl
+          skip-push: true
 
       - name: Build image
         run: nix build .#tunnelrs-${{ matrix.component }}-image --print-build-logs

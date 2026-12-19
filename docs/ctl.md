@@ -30,6 +30,28 @@ The config path is `--config`, else `$TUNNELRS_CTL_CONFIG`, else
 `$XDG_CONFIG_HOME/tunnelrs/ctl.toml`. The server container image sets `TUNNELRS_CTL_CONFIG`, so
 inside the pod `kubectl exec … -- tunnelrs-ctl list` works without flags.
 
+### Home Manager
+
+With this flake as input `tunnelrs`, the module installs `tunnelrs-ctl` and writes `ctl.toml`:
+
+```nix
+imports = [ inputs.tunnelrs.homeManagerModules.default ];
+programs.tunnelrs-ctl = {
+  enable = true;
+  server = {
+    id = "<server-id>";
+    relays = [ "https://relay.example.com:8443" ];
+  };
+};
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `server.id`, `server.relays`, `server.addrs` | | As in `ctl.toml` |
+| `keyFile` | `null` | Existing key file, e.g. from agenix or sops-nix. When `null`, `ctl.key` is generated on first use |
+
+Then run `tunnelrs-ctl id` and add the ID to the server's `admin_keys`.
+
 ## Commands
 
 | Command | Does |

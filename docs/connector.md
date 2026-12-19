@@ -81,7 +81,7 @@ services.tunnelrs.connector = {
 | `exposures.<hostname>.tls` | `"terminate"` | `terminate` or `passthrough` |
 | `exposures.<hostname>.meta` | `{ }` | Operator metadata |
 | `keyFile` | `null` | Existing key file (64 hex characters), passed as a systemd credential. When `null`, the key is generated in `/var/lib/tunnelrs-connector` |
-| `useBinaryCache` | `false` | Trust `luukblankenstijn.cachix.org` so the package is downloaded instead of built |
+| `useBinaryCache` | `false` | Trust `cache.luukblankenstijn.nl` so the package is downloaded instead of built |
 
 The module writes `/etc/tunnelrs/connector.toml` and runs `tunnelrs-connector.service` as a
 hardened dynamic user. Changing exposures and rebuilding reloads the service; changing the server or
@@ -167,7 +167,7 @@ needed.
 | `route pending: an admin must approve this connector …` | Run `tunnelrs-ctl approve <id>` |
 | `route denied … is not covered by the connector's grant` | The hostname was added after approval, or is outside `--hosts`. Approve again |
 | `route denied … tls mode … is not granted` | The grant was limited with `--tls`. Approve again with that mode |
-| `route denied … connector is denied/revoked` | An admin denied or revoked this ID. Only `tunnelrs-ctl approve` lets it back in |
+| `could not establish a session … server rejected this connector: connector is denied` (or `revoked`) | The server refuses this ID at the handshake, on every retry. Only `tunnelrs-ctl approve` lets it back in |
 | `route in conflict … held by a pool with …` | Another connector serves this hostname with a different `tls` or `meta`, possibly while offline. Align them, or drop a stale route with `tunnelrs-ctl forget <hostname>` |
 | `route accepted` | Live |
 

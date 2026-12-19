@@ -38,24 +38,7 @@ let
     '';
   };
 
-  serverAddrOptions = {
-    id = mkOption {
-      type = types.str;
-      description = "Endpoint ID (public key) of the tunnelrs server.";
-    };
-    relays = mkOption {
-      type = types.listOf types.str;
-      default = [ ];
-      example = [ "https://relay.example.com" ];
-      description = "iroh relay URLs used to reach the server when direct UDP is not possible.";
-    };
-    addrs = mkOption {
-      type = types.listOf types.str;
-      default = [ ];
-      example = [ "203.0.113.5:7842" ];
-      description = "Direct UDP socket addresses of the server.";
-    };
-  };
+  serverAddrOptions = import ./server-addr.nix { inherit lib; };
 
   hardening = {
     DynamicUser = true;
@@ -222,15 +205,15 @@ in
         );
       };
     };
-    useBinaryCache = mkEnableOption "trusting the luukblankenstijn.cachix.org binary cache system-wide, so tunnelrs is downloaded instead of built";
+    useBinaryCache = mkEnableOption "trusting the cache.luukblankenstijn.nl binary cache system-wide, so tunnelrs is downloaded instead of built";
   };
 
   config = mkMerge [
     (mkIf config.services.tunnelrs.useBinaryCache {
       nix.settings = {
-        substituters = [ "https://luukblankenstijn.cachix.org" ];
+        substituters = [ "https://cache.luukblankenstijn.nl" ];
         trusted-public-keys = [
-          "luukblankenstijn.cachix.org-1:gRz/ypm8zdDizcdAuWD6UKLVBDeObfHsNDWoAka2WSw="
+          "cache.luukblankenstijn.nl-1:kXSUjBK7KWqn9l5VKlAiHXA0t+Xq+D9XeqxXkgFAQfk="
         ];
       };
     })

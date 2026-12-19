@@ -1,4 +1,4 @@
-name: Build and push to Cachix
+name: Build and push to the binary cache
 
 on:
   push:
@@ -9,6 +9,10 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   build:
@@ -23,10 +27,10 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: system-features = nixos-test benchmark big-parallel kvm
-      - uses: cachix/cachix-action@v17
+      - uses: Mic92/niks3-action@v1
         with:
-          name: luukblankenstijn
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          server-url: https://cache.luukblankenstijn.nl
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
       - run: >
           nix build --print-build-logs
           .#tunnelrs-server .#tunnelrs-connector .#tunnelrs-ctl .#tunnelrs-operator

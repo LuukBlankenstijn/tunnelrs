@@ -2,9 +2,9 @@
   description = "tunnelrs";
 
   nixConfig = {
-    extra-substituters = [ "https://luukblankenstijn.cachix.org" ];
+    extra-substituters = [ "https://cache.luukblankenstijn.nl" ];
     extra-trusted-public-keys = [
-      "luukblankenstijn.cachix.org-1:gRz/ypm8zdDizcdAuWD6UKLVBDeObfHsNDWoAka2WSw="
+      "cache.luukblankenstijn.nl-1:kXSUjBK7KWqn9l5VKlAiHXA0t+Xq+D9XeqxXkgFAQfk="
     ];
   };
 
@@ -111,6 +111,15 @@
           services.tunnelrs.server.package = lib.mkDefault packages.tunnelrs-server;
           services.tunnelrs.server.ctlPackage = lib.mkDefault packages.tunnelrs-ctl;
           services.tunnelrs.connector.package = lib.mkDefault packages.tunnelrs-connector;
+        };
+
+      homeManagerModules.default =
+        { pkgs, lib, ... }:
+        {
+          imports = [ ./nix/home-manager.nix ];
+          programs.tunnelrs-ctl.package =
+            lib.mkDefault
+              self.packages.${pkgs.stdenv.hostPlatform.system}.tunnelrs-ctl;
         };
     };
 }

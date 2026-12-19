@@ -81,7 +81,7 @@ Approving replaces the grant, see [docs/ctl.md](docs/ctl.md#approve).
 
 | Source | Use |
 | --- | --- |
-| Nix flake | `packages.<system>.tunnelrs-{server,connector,ctl,operator}`, `nixosModules.default`, `overlays.default`. Binary cache: `luukblankenstijn.cachix.org` |
+| Nix flake | `packages.<system>.tunnelrs-{server,connector,ctl,operator}`, `nixosModules.default` (server, connector), `homeManagerModules.default` (`tunnelrs-ctl` with its config), `overlays.default`. Binary cache: `cache.luukblankenstijn.nl` |
 | Containers | `ghcr.io/luukblankenstijn/tunnelrs/{server,connector,operator}`, tags `main`, `sha-<commit>`, release tags (`v0.1.1`) and `latest`. The server image also contains `tunnelrs-ctl` |
 | Cargo | `cargo build --release`; binaries land in `target/release` |
 
