@@ -61,14 +61,16 @@ impl SessionHandle {
 }
 
 pub struct Pool {
+    pub hostname: Hostname,
     pub tls: TlsMode,
     pub sessions: Vec<Arc<SessionHandle>>,
     next: AtomicUsize,
 }
 
 impl Pool {
-    pub fn new(tls: TlsMode, sessions: Vec<Arc<SessionHandle>>) -> Self {
+    pub fn new(hostname: Hostname, tls: TlsMode, sessions: Vec<Arc<SessionHandle>>) -> Self {
         Self {
+            hostname,
             tls,
             sessions,
             next: AtomicUsize::new(0),
@@ -94,10 +96,70 @@ pub enum Lookup {
 
 pub fn lookup(table: &ForwardTable, hostname: &str, mode: TlsMode) -> Lookup {
     let hostname = hostname.trim_end_matches('.').to_ascii_lowercase();
-    match table.load().get(&hostname) {
+    match find(&table.load(), &hostname) {
         Some(pool) if pool.tls != mode => Lookup::Unknown,
         Some(pool) if pool.sessions.is_empty() => Lookup::NoLiveConnector,
         Some(pool) => Lookup::Live(pool.clone()),
         None => Lookup::Unknown,
+    }
+}
+
+fn find<'a>(routes: &'a HashMap<Hostname, Arc<Pool>>, hostname: &str) -> Option<&'a Arc<Pool>> {
+    routes.get(hostname).or_else(|| {
+        let (label, parent) = hostname.split_once('.')?;
+        if label.is_empty() {
+            return None;
+        }
+        routes.get(&format!("*.{parent}"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn routes(entries: &[(&str, TlsMode)]) -> HashMap<Hostname, Arc<Pool>> {
+        entries
+            .iter()
+            .map(|&(host, tls)| {
+                let pool = Pool::new(host.to_owned(), tls, Vec::new());
+                (host.to_owned(), Arc::new(pool))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn exact_route_wins_over_the_wildcard() {
+        let routes = routes(&[
+            ("*.example.com", TlsMode::Terminate),
+            ("a.example.com", TlsMode::Terminate),
+        ]);
+        let matched = |host| find(&routes, host).map(|pool| pool.hostname.as_str());
+        assert_eq!(matched("a.example.com"), Some("a.example.com"));
+        assert_eq!(matched("b.example.com"), Some("*.example.com"));
+    }
+
+    #[test]
+    fn wildcard_covers_exactly_one_label() {
+        let routes = routes(&[("*.example.com", TlsMode::Terminate)]);
+        for host in ["example.com", "a.b.example.com", ".example.com", "com"] {
+            assert!(find(&routes, host).is_none(), "{host}");
+        }
+    }
+
+    #[test]
+    fn exact_route_of_the_other_mode_does_not_fall_back_to_the_wildcard() {
+        let table = ForwardTable::from_pointee(routes(&[
+            ("*.example.com", TlsMode::Terminate),
+            ("a.example.com", TlsMode::Passthrough),
+        ]));
+        assert!(matches!(
+            lookup(&table, "a.example.com", TlsMode::Terminate),
+            Lookup::Unknown
+        ));
+        assert!(matches!(
+            lookup(&table, "B.Example.com.", TlsMode::Terminate),
+            Lookup::NoLiveConnector
+        ));
     }
 }

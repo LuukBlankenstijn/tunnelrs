@@ -40,7 +40,7 @@ meta = { "k8s/auth" = "authentik" }
 | `server.id` | yes | The server's public key |
 | `server.relays` | no | iroh relay URLs. The connector reaches the server through them and upgrades to a direct path when hole punching works |
 | `server.addrs` | no | Direct UDP `host:port` addresses of the server; host names are resolved on every connect |
-| `expose.hostname` | yes | Public hostname, case-insensitive. Listed at most once |
+| `expose.hostname` | yes | Public hostname, case-insensitive, or a [wildcard](#wildcard-hostnames) such as `*.example.com`. Listed at most once |
 | `expose.backend` | yes | `host:port` the connector dials, as seen from the connector |
 | `expose.tls` | yes | `terminate`: TLS ends at the edge and the backend speaks plain HTTP/1.1. `passthrough`: the encrypted bytes reach the backend, which holds the certificate |
 | `expose.meta` | no | String map passed to the [operator](operator.md) to select presets; at most 4 KiB per exposure |
@@ -48,6 +48,24 @@ meta = { "k8s/auth" = "authentik" }
 Exposures reload without dropping the session on `SIGHUP` or when the file changes (a Kubernetes
 ConfigMap update counts). Changing `key_path` or `[server]` needs a restart; the connector logs a
 warning when it sees one.
+
+### Wildcard hostnames
+
+```toml
+[[expose]]
+hostname = "*.example.com"
+backend = "127.0.0.1:8080"
+tls = "terminate"
+```
+
+- `*` must be the whole first label and matches exactly one label: `a.example.com`, not
+  `a.b.example.com` or `example.com`.
+- An exact hostname always wins over the wildcard, whichever connector serves it, also while it is
+  offline or uses the other `tls` mode.
+- The grant must cover the wildcard itself, for example `--hosts '*.example.com'`.
+- The backend receives the visitor's original `Host` header or SNI.
+- DNS and the edge must send the wildcard to the server too; a `terminate` wildcard needs a
+  wildcard certificate at the edge.
 
 ## Running it
 

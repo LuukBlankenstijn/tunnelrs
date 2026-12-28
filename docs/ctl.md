@@ -77,7 +77,7 @@ Only warnings and errors are logged; `RUST_LOG=info tunnelrs-ctl …` shows conn
 
 - Works on any connector the server has seen, so the connector must have connected once.
 - Without `--hosts` the grant is exactly the hostnames the connector currently announces.
-  Run it again after adding exposures.
+  Run it again after adding exposures. An announced wildcard grants every hostname it matches.
 - `--hosts` may repeat; `*` matches exactly one DNS label (`*.lab.example.com` covers
   `a.lab.example.com`, not `a.b.lab.example.com` or `lab.example.com`).
 - `--tls terminate` / `--tls passthrough` limits the allowed modes; without it any mode is allowed.

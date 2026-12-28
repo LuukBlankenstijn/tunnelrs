@@ -3,6 +3,9 @@ use std::fmt::Write;
 use kube::core::{GroupVersion, GroupVersionKind, gvk::ParseGroupVersionError};
 use serde_json::{Map, Value, json};
 
+const TRAEFIK_DEFAULT_PRIORITY: u16 = 0;
+const TRAEFIK_WILDCARD_PRIORITY: u16 = 2;
+
 #[derive(Debug, thiserror::Error)]
 pub enum TemplateError {
     #[error("missing string field `{0}`")]
@@ -28,6 +31,11 @@ impl Vars<'_> {
     fn write(&self, var: &str, out: &mut String) -> bool {
         match var {
             "host" => out.push_str(self.host),
+            "traefik_host" => self.write_traefik_rule("Host", "HostRegexp", out),
+            "traefik_sni" => self.write_traefik_rule("HostSNI", "HostSNIRegexp", out),
+            "traefik_priority" => {
+                let _ = write!(out, "{}", self.traefik_priority());
+            }
             "service" => out.push_str(self.service),
             "name" => out.push_str(self.name),
             "port" => {
@@ -36,6 +44,24 @@ impl Vars<'_> {
             _ => return false,
         }
         true
+    }
+
+    fn write_traefik_rule(&self, exact: &str, regexp: &str, out: &mut String) {
+        let _ = match self.host.strip_prefix("*.") {
+            Some(parent) => {
+                let parent = parent.replace('.', r"\.");
+                write!(out, r"{regexp}(`^[^.]+\.{parent}$`)")
+            }
+            None => write!(out, "{exact}(`{}`)", self.host),
+        };
+    }
+
+    fn traefik_priority(&self) -> u16 {
+        if self.host.starts_with("*.") {
+            TRAEFIK_WILDCARD_PRIORITY
+        } else {
+            TRAEFIK_DEFAULT_PRIORITY
+        }
     }
 }
 
@@ -74,7 +100,8 @@ impl Template {
                 json!({
                     "entryPoints": ["websecure"],
                     "routes": [{
-                        "match": "Host(`${host}`)",
+                        "match": "${traefik_host}",
+                        "priority": "${traefik_priority}",
                         "kind": "Rule",
                         "services": [{ "name": "${service}", "port": "${port}" }]
                     }]
@@ -85,7 +112,8 @@ impl Template {
                 json!({
                     "entryPoints": ["websecure"],
                     "routes": [{
-                        "match": "HostSNI(`${host}`)",
+                        "match": "${traefik_sni}",
+                        "priority": "${traefik_priority}",
                         "services": [{ "name": "${service}", "port": "${port}" }]
                     }],
                     "tls": { "passthrough": true }
@@ -131,8 +159,13 @@ fn take_string(body: &mut Map<String, Value>, key: &'static str) -> Result<Strin
 }
 
 fn substitute(value: &mut Value, vars: &Vars) {
-    if value.as_str() == Some("${port}") {
-        *value = Value::from(vars.port);
+    let number = match value.as_str() {
+        Some("${port}") => Some(vars.port),
+        Some("${traefik_priority}") => Some(vars.traefik_priority()),
+        _ => None,
+    };
+    if let Some(number) = number {
+        *value = Value::from(number);
         return;
     }
     match value {
@@ -203,6 +236,29 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn traefik_wildcards_use_a_regexp_below_every_exact_rule() {
+        let wildcard = Vars {
+            host: "*.example.com",
+            ..vars()
+        };
+        for (template, expected) in [
+            (
+                "traefik-ingressroute",
+                r"HostRegexp(`^[^.]+\.example\.com$`)",
+            ),
+            (
+                "traefik-ingressroutetcp",
+                r"HostSNIRegexp(`^[^.]+\.example\.com$`)",
+            ),
+        ] {
+            let rendered = Template::builtin(template).unwrap().render(&wildcard);
+            let route = &rendered["spec"]["routes"][0];
+            assert_eq!(route["match"], expected);
+            assert_eq!(route["priority"], 2);
+        }
     }
 
     #[test]

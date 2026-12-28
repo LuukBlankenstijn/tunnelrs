@@ -442,7 +442,11 @@ fn validate_exposure(host: &str, meta: &Meta) -> Result<(), String> {
 }
 
 fn validate_hostname(host: &str) -> Result<(), String> {
-    validate_name(host, validate_label)
+    validate_pattern(host)?;
+    host.strip_prefix("*.")
+        .unwrap_or(host)
+        .split('.')
+        .try_for_each(validate_label)
 }
 
 fn validate_pattern(pattern: &str) -> Result<(), String> {
@@ -627,6 +631,65 @@ mod tests {
         assert_eq!(
             model.routes.keys().collect::<Vec<_>>(),
             vec!["a.foo.example.com"]
+        );
+    }
+
+    #[test]
+    fn wildcard_exposures_need_a_leading_label_and_a_covering_grant() {
+        let mut model = Model::default();
+        let id = connector();
+        let live = BTreeSet::from([id]);
+        let hosts = ["*.example.com", "*", "a.*.example.com", "*.*.example.com"];
+        let exposures = hosts
+            .iter()
+            .map(|host| exposure(host, TlsMode::Terminate, &[]))
+            .collect();
+        approved(&mut model, id, exposures, &live);
+        assert_eq!(
+            model.routes.keys().collect::<Vec<_>>(),
+            vec!["*.example.com"]
+        );
+        for host in &hosts[1..] {
+            assert!(matches!(
+                status(&model, id, host),
+                Some(RouteStatus::Denied(_))
+            ));
+        }
+
+        model
+            .approve(id, Some(vec!["a.example.com".to_owned()]), None, &live)
+            .unwrap();
+        assert!(matches!(
+            status(&model, id, "*.example.com"),
+            Some(RouteStatus::Denied(_))
+        ));
+    }
+
+    #[test]
+    fn wildcard_and_exact_routes_belong_to_different_connectors_without_conflict() {
+        let mut model = Model::default();
+        let wildcard = connector();
+        let exact = connector();
+        let live = BTreeSet::from([wildcard, exact]);
+        approved(
+            &mut model,
+            wildcard,
+            vec![exposure("*.example.com", TlsMode::Terminate, &[])],
+            &live,
+        );
+        approved(
+            &mut model,
+            exact,
+            vec![exposure("a.example.com", TlsMode::Passthrough, &[])],
+            &live,
+        );
+        assert_eq!(
+            model.routes["*.example.com"].members,
+            BTreeSet::from([wildcard])
+        );
+        assert_eq!(
+            model.routes["a.example.com"].members,
+            BTreeSet::from([exact])
         );
     }
 

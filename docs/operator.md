@@ -64,14 +64,26 @@ force = ["auth-authentik"]
 | `gateway-tlsroute` | `gateway.networking.k8s.io/v1alpha2` `TLSRoute` | passthrough |
 
 A custom template is the object without `metadata`; strings may use `${host}`, `${service}`,
-`${port}` and `${name}`:
+`${port}` and `${name}`. For Traefik, `${traefik_host}` and `${traefik_sni}` expand to a complete
+`Host` / `HostSNI` rule, or the regexp variant for a wildcard, and `${traefik_priority}` to a
+priority that keeps wildcards below exact hostnames:
 
 ```toml
 [templates.traefik-web]
 apiVersion = "traefik.io/v1alpha1"
 kind = "IngressRoute"
-spec = { entryPoints = ["web"], routes = [{ match = "Host(`${host}`)", kind = "Rule", services = [{ name = "${service}", port = "${port}" }] }] }
+spec = { entryPoints = ["web"], routes = [{ match = "${traefik_host}", priority = "${traefik_priority}", kind = "Rule", services = [{ name = "${service}", port = "${port}" }] }] }
 ```
+
+### Wildcard routes
+
+- The built-in Traefik templates need Traefik v3 for wildcard routes.
+- Traefik tries TCP routers before HTTP routers on one entry point, so a `passthrough` wildcard
+  hides `terminate` hostnames below it. Give the two modes separate entry points, or don't mix them
+  under one wildcard.
+- A policy for a single hostname such as `hosts = "wiki.example.com"` does not govern the route
+  `*.example.com`, even when that route serves `wiki.example.com`. Use `hosts = "*.example.com"` to
+  force presets on it.
 
 ## Presets and policy
 

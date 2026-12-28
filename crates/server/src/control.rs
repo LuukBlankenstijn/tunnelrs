@@ -626,7 +626,7 @@ impl ControlPlane {
                 Some(pool) if pool.tls == route.tls && same_sessions(&pool.sessions, &sessions) => {
                     pool.clone()
                 }
-                _ => Arc::new(Pool::new(route.tls, sessions)),
+                _ => Arc::new(Pool::new(host.clone(), route.tls, sessions)),
             };
             table.insert(host.clone(), pool);
         }

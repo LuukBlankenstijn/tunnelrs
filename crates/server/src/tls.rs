@@ -49,7 +49,7 @@ async fn handle(mut tcp: TcpStream, table: &ForwardTable) -> anyhow::Result<()> 
         Lookup::NoLiveConnector => bail!("no live connector for {hostname}"),
         Lookup::Unknown => bail!("unknown passthrough hostname {hostname}"),
     };
-    let (mut send, recv) = open_data_stream(&pool, &hostname).await?;
+    let (mut send, recv) = open_data_stream(&pool).await?;
     send.write_all(&hello)
         .await
         .context("forwarding ClientHello")?;
@@ -81,7 +81,8 @@ async fn read_client_hello(tcp: &mut TcpStream) -> anyhow::Result<(Vec<u8>, Opti
     }
 }
 
-async fn open_data_stream(pool: &Pool, hostname: &str) -> anyhow::Result<(SendStream, RecvStream)> {
+async fn open_data_stream(pool: &Pool) -> anyhow::Result<(SendStream, RecvStream)> {
+    let hostname = pool.hostname.as_str();
     for session in pool.round_robin() {
         match session.open_data_stream(hostname).await {
             Ok(streams) => return Ok(streams),

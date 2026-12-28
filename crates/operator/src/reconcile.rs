@@ -562,6 +562,7 @@ mod tests {
                     "entryPoints": ["websecure"],
                     "routes": [{
                         "match": "Host(`App.Example.com`)",
+                        "priority": 0,
                         "kind": "Rule",
                         "services": [{ "name": "tunnelrs", "port": 8080 }],
                         "middlewares": [{ "name": "authentik" }]

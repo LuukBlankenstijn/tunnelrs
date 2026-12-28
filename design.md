@@ -92,11 +92,12 @@ Announcement entry per exposure:
 
 | Field | Values |
 | --- | --- |
-| hostname | `app.example.com` |
+| hostname | `app.example.com` or `*.example.com` |
 | tls | `terminate` or `passthrough` |
 | meta | string map, e.g. `k8s/auth: authentik` |
 
 - Backend addresses never leave the connector.
+- A wildcard hostname has `*` as its whole first label and matches exactly one label. An exact route always wins, also when offline or of the other tls mode. The data stream header carries the matched route (`*.example.com`), not the visitor's hostname.
 - The server persists each connector's last announcement in sqlite; every change re-sends the full set. A route is *live* while a session serving it is up, *offline* after the last session drops, and *withdrawn* when a re-announce omits it, on revoke, on `ctl forget`, or after 24h offline. All states survive server restarts, and the watch stream reports them distinctly.
 - Reload triggers: SIGHUP and a change to the config file.
 - Data streams are byte pipes: the server writes a header (hostname), the connector dials the backend over TCP and replies with a 1-byte ack (`ok` or an error code), then copies bytes. A failed ack lets the server retry another pool member or answer 502. The connector never parses HTTP, so terminate backends speak plain HTTP.

@@ -74,7 +74,7 @@ async fn handle(
     };
     let downstream_upgrade = is_upgrade(req.headers()).then(|| hyper::upgrade::on(&mut req));
     let req = upstream_request(req, downstream_upgrade.is_some());
-    Ok(forward(&pool, &hostname, req, downstream_upgrade).await)
+    Ok(forward(&pool, req, downstream_upgrade).await)
 }
 
 fn request_hostname(req: &Request<Incoming>) -> Option<String> {
@@ -173,10 +173,10 @@ fn strip_hop_by_hop(headers: &mut HeaderMap, upgrade: bool) {
 
 async fn forward(
     pool: &Pool,
-    hostname: &str,
     mut req: Request<Incoming>,
     downstream_upgrade: Option<OnUpgrade>,
 ) -> Response<ResponseBody> {
+    let hostname = pool.hostname.as_str();
     for session in pool.round_robin() {
         loop {
             let (mut sender, reused) = match take_idle(session, hostname) {
